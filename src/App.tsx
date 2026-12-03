@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { toBlob as renderDomToBlob } from 'html-to-image'
+import { useCamera } from './hooks/useCamera'
+import { usePoseTracking } from './hooks/usePoseTracking'
 import './App.css'
 
 type Screen = 'home' | 'try-on' | 'receipt'
 type ToolName = 'move' | 'rotate' | 'size' | 'opacity'
 type Tattoo = { id: number; name: string; image: string; tag: string }
-type Placement = { scale: number; offsetX: number; rotation: number; opacity: number; flipped: boolean }
+type Placement = { scale: number; offsetX: number; offsetY: number; rotation: number; opacity: number; flipped: boolean }
 
 const tattoos: Tattoo[] = [
   { id: 1, name: 'Dreams', image: '/images/tattoos/tattoo-flash-01.jpeg', tag: 'BLACKWORK' },
@@ -32,16 +34,16 @@ function Brand({ compact = false }: { compact?: boolean }) {
   </a>
 }
 
-function Button({ children, variant = 'teal', icon, onClick, className = '', disabled = false, type = 'button' }: {
+function Button({ children, variant = 'teal', icon, onClick, className = '', disabled = false, type = 'button', ariaLabel }: {
   children: ReactNode; variant?: 'teal' | 'paper' | 'yellow' | 'magenta'; icon?: string; onClick?: () => void;
-  className?: string; disabled?: boolean; type?: 'button' | 'submit'
+  className?: string; disabled?: boolean; type?: 'button' | 'submit'; ariaLabel?: string
 }) {
-  return <button type={type} className={`button button-${variant} ${className}`} onClick={onClick} disabled={disabled}>
+  return <button type={type} className={`button button-${variant} ${className}`} onClick={onClick} disabled={disabled} aria-label={ariaLabel}>
     {icon && <Icon name={icon} />}{children}
   </button>
 }
 
-function Header({ screen, onHome, onTryOn, onUpload }: { screen: Screen; onHome: () => void; onTryOn: () => void; onUpload?: () => void }) {
+function Header({ screen, onHome, onTryOn, onUpload, cameraFacing, cameraCanSwitch, onCameraSwitch }: { screen: Screen; onHome: () => void; onTryOn: () => void; onUpload?: () => void; cameraFacing?: 'user' | 'environment'; cameraCanSwitch?: boolean; onCameraSwitch?: () => void }) {
   if (screen === 'home') return <header className="site-header home-header">
     <div className="header-inner">
       <Brand />
@@ -59,7 +61,7 @@ function Header({ screen, onHome, onTryOn, onUpload }: { screen: Screen; onHome:
       <div className="header-actions">
         {screen === 'try-on' ? <>
           <Button icon="upload" onClick={onUpload}>UPLOAD TATTOO</Button>
-          <Button variant="paper" icon="camera" className="rear-camera" onClick={() => undefined}>REAR CAM</Button>
+          <Button variant="paper" icon="camera" className="rear-camera" onClick={onCameraSwitch} disabled={!cameraCanSwitch} ariaLabel={cameraCanSwitch ? `Switch to ${cameraFacing === 'user' ? 'rear' : 'front'} camera` : 'Only one camera is available'}>{cameraFacing === 'user' ? 'FRONT CAM' : 'REAR CAM'}</Button>
         </> : <span className="record-label">TATTOO PLACEMENT RECORD</span>}
       </div>
     </div>
@@ -137,76 +139,115 @@ function CameraScreen({ tattoo, onHome, onCaptured, captureState, setCaptureStat
   const [active, setActive] = useState<ToolName | null>('size')
   const [scale, setScale] = useState(1)
   const [offsetX, setOffsetX] = useState(0)
+  const [offsetY, setOffsetY] = useState(0)
   const [rotation, setRotation] = useState(-8)
   const [opacity, setOpacity] = useState(85)
   const [flipped, setFlipped] = useState(false)
+  const [captureError, setCaptureError] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => { onPlacementChange({ scale, offsetX, rotation, opacity, flipped }) }, [scale, offsetX, rotation, opacity, flipped, onPlacementChange])
-
-  const reset = () => { setScale(1); setOffsetX(0); setRotation(-8); setOpacity(85); setFlipped(false); setActive(null); setCaptureState(null) }
-  const makeCapture = async () => {
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 })
+  const { videoRef, attachVideo, videoElement, status: cameraStatus, error: cameraError, facing: cameraFacing, canSwitchCamera, switchCamera, retryCamera } = useCamera(visible)
+  const { arm, status: trackingStatus } = usePoseTracking(videoElement, visible && cameraStatus === 'ready')
+  useEffect(() => {
     const stage = stageRef.current
     if (!stage) return
+    const observer = new ResizeObserver(([entry]) => setStageSize({ width: entry.contentRect.width, height: entry.contentRect.height }))
+    observer.observe(stage)
+    return () => observer.disconnect()
+  }, [])
+  const tracking = cameraStatus === 'ready' && (trackingStatus === 'detected' || trackingStatus === 'resumed')
+  const hasTrackingAnchor = tracking || (cameraStatus === 'ready' && trackingStatus === 'lost' && arm !== null)
+  const video = videoElement
+  let trackedX = 0, trackedY = 0
+  if (hasTrackingAnchor && arm && stageSize.width && stageSize.height && video?.videoWidth && video.videoHeight) {
+    const cover = Math.max(stageSize.width / video.videoWidth, stageSize.height / video.videoHeight)
+    const shownW = video.videoWidth * cover, shownH = video.videoHeight * cover
+    trackedX = (arm.x * shownW - (shownW - stageSize.width) / 2 - stageSize.width / 2) * (cameraFacing === 'user' ? -1 : 1)
+    trackedY = arm.y * shownH - (shownH - stageSize.height) / 2 - stageSize.height / 2
+  }
+  const finalRotation = rotation + (hasTrackingAnchor && arm ? arm.rotation : 0)
+  const finalScale = scale * (hasTrackingAnchor && arm ? arm.scale : 1)
+
+  useEffect(() => { onPlacementChange({ scale: finalScale, offsetX, offsetY, rotation: Math.round(finalRotation), opacity, flipped }) }, [finalScale, offsetX, offsetY, finalRotation, opacity, flipped, onPlacementChange])
+
+  const reset = () => { setScale(1); setOffsetX(0); setOffsetY(0); setRotation(-8); setOpacity(85); setFlipped(false); setActive(null); setCaptureState(null) }
+  const makeCapture = async () => {
+    setCaptureError('')
+    const stage = stageRef.current
+    const videoElement = videoRef.current
+    if (!stage || !videoElement || cameraStatus !== 'ready' || !videoElement.videoWidth || !videoElement.videoHeight) { setCaptureError('A live camera image is needed to capture this preview.'); return }
+    try {
     const canvas = document.createElement('canvas')
     const rect = stage.getBoundingClientRect()
     canvas.width = Math.max(640, Math.round(rect.width * 2))
     canvas.height = Math.max(420, Math.round(rect.height * 2))
     const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.scale(2, 2)
-    ctx.fillStyle = '#e7e3d1'
-    ctx.fillRect(0, 0, rect.width, rect.height)
+    if (!ctx) { setCaptureError('Your browser could not prepare the preview image.'); return }
+    const ratio = canvas.width / rect.width
+    ctx.scale(ratio, ratio)
+    const cover = Math.max(rect.width / videoElement.videoWidth, rect.height / videoElement.videoHeight)
+    const sourceX = (videoElement.videoWidth * cover - rect.width) / (2 * cover)
+    const sourceY = (videoElement.videoHeight * cover - rect.height) / (2 * cover)
+    const sourceW = rect.width / cover, sourceH = rect.height / cover
+    ctx.save()
+    if (cameraFacing === 'user') { ctx.translate(rect.width, 0); ctx.scale(-1, 1) }
+    ctx.drawImage(videoElement, sourceX, sourceY, sourceW, sourceH, 0, 0, rect.width, rect.height)
+    ctx.restore()
     const art = new Image()
     art.crossOrigin = 'anonymous'
     art.src = tattoo.image
-    try { await art.decode() } catch { return }
-    const w = 182 * scale; const h = w * (art.naturalHeight / art.naturalWidth)
+    try { await art.decode() } catch { setCaptureError('The selected tattoo artwork could not be loaded.'); return }
+    const overlay = stage.querySelector<HTMLElement>('.tattoo-overlay')
+    const overlayRect = overlay?.getBoundingClientRect()
+    if (!overlayRect) { setCaptureError('The tattoo preview is not ready to capture.'); return }
     ctx.save()
     ctx.globalAlpha = opacity / 100
     ctx.globalCompositeOperation = 'multiply'
-    ctx.translate(rect.width / 2 + offsetX, rect.height / 2)
-    ctx.rotate(rotation * Math.PI / 180)
+    ctx.translate(overlayRect.left - rect.left + overlayRect.width / 2, overlayRect.top - rect.top + overlayRect.height / 2)
+    ctx.rotate(finalRotation * Math.PI / 180)
     ctx.scale(flipped ? -1 : 1, 1)
-    ctx.drawImage(art, -w / 2, -h / 2, w, h)
+    const boxWidth = (overlay?.clientWidth ?? overlayRect.width) * finalScale
+    const boxHeight = (overlay?.clientHeight ?? overlayRect.height) * finalScale
+    const artScale = Math.min(boxWidth / art.naturalWidth, boxHeight / art.naturalHeight)
+    const artWidth = art.naturalWidth * artScale, artHeight = art.naturalHeight * artScale
+    ctx.drawImage(art, -artWidth / 2, -artHeight / 2, artWidth, artHeight)
     ctx.restore()
     onCaptured(canvas.toDataURL('image/png'))
     setCaptureState('PREVIEW CAPTURED')
+    } catch { setCaptureError('The browser could not capture this image. Check the camera and artwork, then try again.') }
   }
 
   return <div className="try-on-screen" style={{ display: visible ? 'flex' : 'none' }}>
-    <Header screen="try-on" onHome={onHome} onTryOn={() => undefined} onUpload={() => fileRef.current?.click()} />
+    <Header screen="try-on" onHome={onHome} onTryOn={() => undefined} onUpload={() => fileRef.current?.click()} cameraFacing={cameraFacing} cameraCanSwitch={canSwitchCamera} onCameraSwitch={() => void switchCamera()} />
     <input ref={fileRef} className="visually-hidden" type="file" accept="image/*" onChange={(event) => {
       const file = event.currentTarget.files?.[0]; if (file) onUpload(file); event.currentTarget.value = ''
     }} />
     <main className="camera-stage" ref={stageRef}>
-      <div className="camera-status"><span className="badge badge-white"><i className="status-dot" /> PREVIEW MODE</span>
+      <video ref={attachVideo} className={`camera-video ${cameraFacing === 'user' ? 'is-mirrored' : ''}`} autoPlay muted playsInline aria-label="Live camera preview" />
+      <div className="camera-status"><span className="badge badge-white"><i className={`status-dot ${tracking ? 'is-live' : ''}`} /> {cameraStatus === 'ready' ? trackingStatus === 'resumed' ? 'TRACKING RESUMED' : tracking ? 'ARM DETECTED' : trackingStatus === 'error' ? 'MANUAL MODE' : trackingStatus === 'lost' ? 'TRACKING LOST' : trackingStatus === 'not-detected' ? 'ARM NOT DETECTED' : 'DETECTING ARM' : cameraStatus === 'requesting' ? 'INITIALISING CAMERA' : 'CAMERA UNAVAILABLE'}</span>
         <Button className="receipt-cta" variant="paper" onClick={() => location.pathname !== '/receipt' && window.dispatchEvent(new CustomEvent('request-receipt'))} disabled={!captureState}>
           GENERATE MY RECEIPT <span aria-hidden="true">→</span>
         </Button>
         <span className="stage-spacer" />
       </div>
+      {(cameraError || trackingStatus === 'error' || captureError) && <div className="camera-feedback" role="status">{captureError || cameraError || 'Arm detection is unavailable. Manual placement is ready.'}{cameraStatus === 'error' && <button onClick={retryCamera}>RETRY CAMERA</button>}</div>}
       <div className="alignment-guide" aria-hidden="true"><i /><i /><i /><i /></div>
-      <div className="tattoo-overlay" style={{ transform: `translate(${offsetX}px, 0) rotate(${rotation}deg) scale(${flipped ? -scale : scale}, ${scale})`, opacity: opacity / 100 }}>
+      <div className="tattoo-overlay" style={{ left: `calc(50% + ${trackedX + offsetX}px)`, top: `calc(50% + ${trackedY + offsetY}px)`, transform: `translate(-50%, -50%) rotate(${finalRotation}deg) scale(${flipped ? -finalScale : finalScale}, ${finalScale})`, opacity: opacity / 100 }}>
         <img src={tattoo.image} alt={`${tattoo.name} preview overlay`} />
       </div>
-      <div className="size-readout"><div className="readout-top"><span>SIZE · APPROX.</span><strong>{(11.4 * scale).toFixed(1)} × {(16 * scale).toFixed(1)} CM</strong></div>
+      <div className="size-readout"><div className="readout-top"><span>SIZE · APPROX.</span><strong>{(11.4 * finalScale).toFixed(1)} × {(16 * finalScale).toFixed(1)} CM</strong></div>
         {active === 'size' && <input className="size-range" type="range" min="0.55" max="1.5" step="0.01" value={scale} aria-label="Tattoo size" onChange={(e) => setScale(Number(e.target.value))} />}
         <div className="readout-bottom"><span>6.8 CM</span><span>ASPECT LOCKED</span><span>19.4 CM</span></div></div>
     </main>
     <section className="control-dock" aria-label="Tattoo controls">
       {active && active !== 'size' && <div className="control-slider-panel">
-        <label htmlFor="tool-slider">{active.toUpperCase()} <output>{active === 'move' ? `${offsetX}px` : active === 'rotate' ? `${rotation}°` : `${opacity}%`}</output></label>
-        <input id="tool-slider" type="range" min={active === 'move' ? -130 : active === 'rotate' ? -45 : 15}
-          max={active === 'move' ? 130 : active === 'rotate' ? 45 : 100} step={1}
-          value={active === 'move' ? offsetX : active === 'rotate' ? rotation : opacity}
-          onChange={(e) => { const n = Number(e.target.value); if (active === 'move') setOffsetX(n); else if (active === 'rotate') setRotation(n); else setOpacity(n) }} />
+        {active === 'move' ? <><label htmlFor="tool-slider-x">MOVE X <output>{offsetX}px</output></label><input id="tool-slider-x" type="range" min="-220" max="220" step="1" value={offsetX} onChange={(e) => setOffsetX(Number(e.target.value))} /><label htmlFor="tool-slider-y">MOVE Y <output>{offsetY}px</output></label><input id="tool-slider-y" type="range" min="-220" max="220" step="1" value={offsetY} onChange={(e) => setOffsetY(Number(e.target.value))} /></> : <><label htmlFor="tool-slider">{active.toUpperCase()} <output>{active === 'rotate' ? `${rotation}°` : `${opacity}%`}</output></label><input id="tool-slider" type="range" min={active === 'rotate' ? -45 : 15} max={active === 'rotate' ? 45 : 100} step="1" value={active === 'rotate' ? rotation : opacity} onChange={(e) => { const n = Number(e.target.value); if (active === 'rotate') setRotation(n); else setOpacity(n) }} /></>}
       </div>}
       <div className="tool-row">
         <ToolButton name="MOVE" icon="move" active={active === 'move'} onClick={() => setActive(active === 'move' ? null : 'move')} />
         <ToolButton name="ROTATE" icon="rotate" active={active === 'rotate'} onClick={() => setActive(active === 'rotate' ? null : 'rotate')} />
         <ToolButton name="SIZE" icon="size" active={active === 'size'} onClick={() => setActive(active === 'size' ? null : 'size')} />
-        <ToolButton name="CAPTURE" icon="capture" prominent onClick={makeCapture} />
+        <ToolButton name="CAPTURE" icon="capture" prominent onClick={() => void makeCapture()} />
         <ToolButton name="OPACITY" icon="opacity" active={active === 'opacity'} onClick={() => setActive(active === 'opacity' ? null : 'opacity')} />
         <ToolButton name="FLIP" icon="flip" active={flipped} onClick={() => setFlipped(!flipped)} />
         <ToolButton name="RESET" icon="reset" onClick={reset} />
@@ -316,7 +357,7 @@ function App() {
   const [selectionMade, setSelectionMade] = useState(false)
   const [custom, setCustom] = useState<Tattoo | null>(null)
   const [captured, setCaptured] = useState<string | null>(null)
-  const [placement, setPlacement] = useState<Placement>({ scale: 1, offsetX: 0, rotation: -8, opacity: 85, flipped: false })
+  const [placement, setPlacement] = useState<Placement>({ scale: 1, offsetX: 0, offsetY: 0, rotation: -8, opacity: 85, flipped: false })
   const currentTattoo = custom ?? selected
 
   const navigate = useCallback((next: Screen, replace = false) => {

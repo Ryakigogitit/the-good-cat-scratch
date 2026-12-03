@@ -102,8 +102,13 @@ h1, h2, h3, p, figure { margin: 0; }
 /* AR try-on visual simulation */
 .try-on-screen { min-height: 100svh; display: flex; flex-direction: column; }
 .camera-stage { flex: 1 1 auto; min-height: 480px; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--muted); }
+.camera-video { width: 100%; height: 100%; position: absolute; inset: 0; z-index: 0; object-fit: cover; background: var(--muted); }
+.camera-video.is-mirrored { transform: scaleX(-1); }
 .camera-status { position: absolute; z-index: 2; top: 18px; left: 0; right: 0; max-width: 1280px; padding: 0 32px; margin: auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; }
 .camera-status .badge { justify-self: start; }
+.camera-status .status-dot.is-live { background: #29b579; }
+.camera-feedback { max-width: min(560px, calc(100% - 32px)); position: absolute; z-index: 3; top: 76px; left: 50%; transform: translateX(-50%); padding: 10px 14px; border: 2px solid var(--black); background: var(--yellow); box-shadow: var(--shadow); font: 700 11px/16px 'Space Mono', monospace; text-align: center; }
+.camera-feedback button { display: block; margin: 7px auto 0; border: 0; background: transparent; text-decoration: underline; font: inherit; cursor: pointer; }
 .receipt-cta { min-height: 44px; padding: 10px 22px; border: 3px solid var(--ink-subtle); background: var(--muted); color: var(--ink-subtle); box-shadow: none; }
 .receipt-cta:not(:disabled) { background: var(--teal); color: var(--black); border-color: var(--black); box-shadow: var(--shadow); }
 .stage-spacer { min-width: 1px; }
@@ -113,7 +118,7 @@ h1, h2, h3, p, figure { margin: 0; }
 .alignment-guide i:nth-child(2) { inset: 0 0 auto auto; border-width: 3px 3px 0 0; }
 .alignment-guide i:nth-child(3) { inset: auto auto 0 0; border-width: 0 0 3px 3px; }
 .alignment-guide i:nth-child(4) { inset: auto 0 0 auto; border-width: 0 3px 3px 0; }
-.tattoo-overlay { position: relative; z-index: 1; width: min(24vw, 208px); height: min(38vh, 262px); min-width: 128px; min-height: 170px; display: flex; justify-content: center; align-items: center; mix-blend-mode: multiply; transform-origin: center; touch-action: none; cursor: grab; }
+.tattoo-overlay { position: absolute; z-index: 1; width: min(24vw, 208px); height: min(38vh, 262px); min-width: 128px; min-height: 170px; display: flex; justify-content: center; align-items: center; mix-blend-mode: multiply; transform-origin: center; touch-action: none; cursor: grab; }
 .tattoo-overlay img { width: 100%; height: 100%; object-fit: contain; }
 .size-readout { width: min(360px, calc(100% - 32px)); position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 12px 14px 10px; border: 3px solid var(--black); background: var(--white); box-shadow: var(--shadow); }
 .readout-top, .readout-bottom { display: flex; justify-content: space-between; align-items: center; font: 700 10px/14px 'Space Mono', monospace; letter-spacing: .4px; }
@@ -261,13 +266,11 @@ h1, h2, h3, p, figure { margin: 0; }
 
 @media (max-width: 370px) {
   .compact-header .brand { left: 53%; }
-  .rear-camera { display: none; }
   .hero-actions { flex-direction: column; align-items: stretch; }
   .section-heading { align-items: flex-start; flex-direction: column; }
   .tool-button > span { width: 38px; height: 38px; }
 }
 
-@media (max-width: 420px) { .compact-header .rear-camera { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
