@@ -241,7 +241,7 @@ function CameraScreen({ tattoo, onHome, onCaptured, captureState, setCaptureStat
     <main className={`camera-stage ${captureState ? 'is-captured' : ''}`} ref={stageRef}>
       <video ref={attachVideo} className={`camera-video ${cameraFacing === 'user' ? 'is-mirrored' : ''}`} autoPlay muted playsInline aria-label="Live camera preview" />
       {captureState && <img className="capture-frozen-image" src={captureState} alt="Captured tattoo preview" />}
-      {captureState && <button className="retake-button" type="button" aria-label="Retake" title="Retake" onClick={retake}><img src="/images/icons/undo-icon-screen-two.png" alt="" /></button>}
+      {captureState && <div className="retake-positioner"><button className="retake-button" type="button" aria-label="Retake" title="Retake" onClick={retake}><img src="/images/icons/undo-icon-screen-two.png" alt="" /></button></div>}
       <div className={`camera-status ${captureState ? 'is-captured' : ''}`}><span className="badge badge-white"><i className={`status-dot ${tracking ? 'is-live' : ''}`} /> {captureState ? 'PREVIEW CAPTURED' : cameraStatus === 'ready' ? trackingStatus === 'resumed' ? 'TRACKING RESUMED' : tracking ? 'ARM DETECTED' : trackingStatus === 'error' ? 'MANUAL MODE' : trackingStatus === 'lost' ? 'TRACKING LOST' : trackingStatus === 'not-detected' ? 'ARM NOT DETECTED' : 'DETECTING ARM' : cameraStatus === 'requesting' ? 'INITIALISING CAMERA' : 'CAMERA UNAVAILABLE'}</span>
         <Button className="receipt-cta" variant="paper" onClick={() => location.pathname !== '/receipt' && window.dispatchEvent(new CustomEvent('request-receipt'))} disabled={!captureState}>
           GENERATE MY RECEIPT <span aria-hidden="true">→</span>
