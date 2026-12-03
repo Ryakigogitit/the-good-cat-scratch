@@ -244,7 +244,7 @@ function CameraScreen({ tattoo, onHome, onCaptured, captureState, setCaptureStat
       {captureState && <div className="retake-positioner"><button className="retake-button" type="button" aria-label="Retake" title="Retake" onClick={retake}><img src="/images/icons/undo-icon-screen-two.png" alt="" /></button></div>}
       <div className={`camera-status ${captureState ? 'is-captured' : ''}`}><span className="badge badge-white"><i className={`status-dot ${tracking ? 'is-live' : ''}`} /> {captureState ? 'PREVIEW CAPTURED' : cameraStatus === 'ready' ? trackingStatus === 'resumed' ? 'TRACKING RESUMED' : tracking ? 'ARM DETECTED' : trackingStatus === 'error' ? 'MANUAL MODE' : trackingStatus === 'lost' ? 'TRACKING LOST' : trackingStatus === 'not-detected' ? 'ARM NOT DETECTED' : 'DETECTING ARM' : cameraStatus === 'requesting' ? 'INITIALISING CAMERA' : 'CAMERA UNAVAILABLE'}</span>
         <Button className="receipt-cta" variant="paper" onClick={() => location.pathname !== '/receipt' && window.dispatchEvent(new CustomEvent('request-receipt'))} disabled={!captureState}>
-          GENERATE MY RECEIPT <span aria-hidden="true">→</span>
+          <span className="receipt-cta-label-desktop">GENERATE MY RECEIPT</span><span className="receipt-cta-label-mobile">GENERATE RECEIPT</span> <span aria-hidden="true">→</span>
         </Button>
         <span className="stage-spacer" />
       </div>
