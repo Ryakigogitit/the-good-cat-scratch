@@ -144,10 +144,11 @@ function CameraScreen({ tattoo, onHome, onCaptured, captureState, setCaptureStat
   const [opacity, setOpacity] = useState(85)
   const [flipped, setFlipped] = useState(false)
   const [captureError, setCaptureError] = useState('')
+  const [isCapturing, setIsCapturing] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 })
   const { videoRef, attachVideo, videoElement, status: cameraStatus, error: cameraError, facing: cameraFacing, canSwitchCamera, switchCamera, retryCamera } = useCamera(visible)
-  const { arm, status: trackingStatus } = usePoseTracking(videoElement, visible && cameraStatus === 'ready')
+  const { arm, status: trackingStatus } = usePoseTracking(videoElement, visible && cameraStatus === 'ready' && !isCapturing && !captureState)
   useEffect(() => {
     const stage = stageRef.current
     if (!stage) return
@@ -168,14 +169,22 @@ function CameraScreen({ tattoo, onHome, onCaptured, captureState, setCaptureStat
   const finalRotation = rotation + (hasTrackingAnchor && arm ? arm.rotation : 0)
   const finalScale = scale * (hasTrackingAnchor && arm ? arm.scale : 1)
 
-  useEffect(() => { onPlacementChange({ scale: finalScale, offsetX, offsetY, rotation: Math.round(finalRotation), opacity, flipped }) }, [finalScale, offsetX, offsetY, finalRotation, opacity, flipped, onPlacementChange])
+  useEffect(() => {
+    if (!captureState && !isCapturing) onPlacementChange({ scale: finalScale, offsetX, offsetY, rotation: Math.round(finalRotation), opacity, flipped })
+  }, [captureState, isCapturing, finalScale, offsetX, offsetY, finalRotation, opacity, flipped, onPlacementChange])
 
   const reset = () => { setScale(1); setOffsetX(0); setOffsetY(0); setRotation(-8); setOpacity(85); setFlipped(false); setActive(null); setCaptureState(null) }
   const makeCapture = async () => {
+    if (isCapturing || captureState) return
     setCaptureError('')
     const stage = stageRef.current
     const videoElement = videoRef.current
     if (!stage || !videoElement || cameraStatus !== 'ready' || !videoElement.videoWidth || !videoElement.videoHeight) { setCaptureError('A live camera image is needed to capture this preview.'); return }
+    const overlay = stage.querySelector<HTMLElement>('.tattoo-overlay')
+    const overlayRect = overlay?.getBoundingClientRect()
+    if (!overlay || !overlayRect) { setCaptureError('The tattoo preview is not ready to capture.'); return }
+    const capturedPlacement: Placement = { scale: finalScale, offsetX, offsetY, rotation: Math.round(finalRotation), opacity, flipped }
+    setIsCapturing(true)
     try {
     const canvas = document.createElement('canvas')
     const rect = stage.getBoundingClientRect()
@@ -197,9 +206,6 @@ function CameraScreen({ tattoo, onHome, onCaptured, captureState, setCaptureStat
     art.crossOrigin = 'anonymous'
     art.src = tattoo.image
     try { await art.decode() } catch { setCaptureError('The selected tattoo artwork could not be loaded.'); return }
-    const overlay = stage.querySelector<HTMLElement>('.tattoo-overlay')
-    const overlayRect = overlay?.getBoundingClientRect()
-    if (!overlayRect) { setCaptureError('The tattoo preview is not ready to capture.'); return }
     ctx.save()
     ctx.globalAlpha = opacity / 100
     ctx.globalCompositeOperation = 'multiply'
@@ -212,19 +218,25 @@ function CameraScreen({ tattoo, onHome, onCaptured, captureState, setCaptureStat
     const artWidth = art.naturalWidth * artScale, artHeight = art.naturalHeight * artScale
     ctx.drawImage(art, -artWidth / 2, -artHeight / 2, artWidth, artHeight)
     ctx.restore()
+    onPlacementChange(capturedPlacement)
     onCaptured(canvas.toDataURL('image/png'))
     setCaptureState('PREVIEW CAPTURED')
     } catch { setCaptureError('The browser could not capture this image. Check the camera and artwork, then try again.') }
+    finally { setIsCapturing(false) }
   }
+
+  const retake = () => { setCaptureError(''); setCaptureState(null) }
 
   return <div className="try-on-screen" style={{ display: visible ? 'flex' : 'none' }}>
     <Header screen="try-on" onHome={onHome} onTryOn={() => undefined} onUpload={() => fileRef.current?.click()} cameraFacing={cameraFacing} cameraCanSwitch={canSwitchCamera} onCameraSwitch={() => void switchCamera()} />
     <input ref={fileRef} className="visually-hidden" type="file" accept="image/*" onChange={(event) => {
       const file = event.currentTarget.files?.[0]; if (file) onUpload(file); event.currentTarget.value = ''
     }} />
-    <main className="camera-stage" ref={stageRef}>
+    <main className={`camera-stage ${captureState ? 'is-captured' : ''}`} ref={stageRef}>
       <video ref={attachVideo} className={`camera-video ${cameraFacing === 'user' ? 'is-mirrored' : ''}`} autoPlay muted playsInline aria-label="Live camera preview" />
-      <div className="camera-status"><span className="badge badge-white"><i className={`status-dot ${tracking ? 'is-live' : ''}`} /> {cameraStatus === 'ready' ? trackingStatus === 'resumed' ? 'TRACKING RESUMED' : tracking ? 'ARM DETECTED' : trackingStatus === 'error' ? 'MANUAL MODE' : trackingStatus === 'lost' ? 'TRACKING LOST' : trackingStatus === 'not-detected' ? 'ARM NOT DETECTED' : 'DETECTING ARM' : cameraStatus === 'requesting' ? 'INITIALISING CAMERA' : 'CAMERA UNAVAILABLE'}</span>
+      {captureState && <img className="capture-frozen-image" src={captureState} alt="Captured tattoo preview" />}
+      {captureState && <button className="retake-button" type="button" aria-label="Retake" title="Retake" onClick={retake}><img src="/images/icons/undo-icon-screen-two.png" alt="" /></button>}
+      <div className={`camera-status ${captureState ? 'is-captured' : ''}`}><span className="badge badge-white"><i className={`status-dot ${tracking ? 'is-live' : ''}`} /> {captureState ? 'PREVIEW CAPTURED' : cameraStatus === 'ready' ? trackingStatus === 'resumed' ? 'TRACKING RESUMED' : tracking ? 'ARM DETECTED' : trackingStatus === 'error' ? 'MANUAL MODE' : trackingStatus === 'lost' ? 'TRACKING LOST' : trackingStatus === 'not-detected' ? 'ARM NOT DETECTED' : 'DETECTING ARM' : cameraStatus === 'requesting' ? 'INITIALISING CAMERA' : 'CAMERA UNAVAILABLE'}</span>
         <Button className="receipt-cta" variant="paper" onClick={() => location.pathname !== '/receipt' && window.dispatchEvent(new CustomEvent('request-receipt'))} disabled={!captureState}>
           GENERATE MY RECEIPT <span aria-hidden="true">→</span>
         </Button>
@@ -236,28 +248,28 @@ function CameraScreen({ tattoo, onHome, onCaptured, captureState, setCaptureStat
         <img src={tattoo.image} alt={`${tattoo.name} preview overlay`} />
       </div>
       <div className="size-readout"><div className="readout-top"><span>SIZE · APPROX.</span><strong>{(11.4 * finalScale).toFixed(1)} × {(16 * finalScale).toFixed(1)} CM</strong></div>
-        {active === 'size' && <input className="size-range" type="range" min="0.55" max="1.5" step="0.01" value={scale} aria-label="Tattoo size" onChange={(e) => setScale(Number(e.target.value))} />}
+        {active === 'size' && <input className="size-range" type="range" min="0.55" max="1.5" step="0.01" value={scale} aria-label="Tattoo size" disabled={Boolean(captureState) || isCapturing} onChange={(e) => setScale(Number(e.target.value))} />}
         <div className="readout-bottom"><span>6.8 CM</span><span>ASPECT LOCKED</span><span>19.4 CM</span></div></div>
     </main>
     <section className="control-dock" aria-label="Tattoo controls">
       {active && active !== 'size' && <div className="control-slider-panel">
-        {active === 'move' ? <><label htmlFor="tool-slider-x">MOVE X <output>{offsetX}px</output></label><input id="tool-slider-x" type="range" min="-220" max="220" step="1" value={offsetX} onChange={(e) => setOffsetX(Number(e.target.value))} /><label htmlFor="tool-slider-y">MOVE Y <output>{offsetY}px</output></label><input id="tool-slider-y" type="range" min="-220" max="220" step="1" value={offsetY} onChange={(e) => setOffsetY(Number(e.target.value))} /></> : <><label htmlFor="tool-slider">{active.toUpperCase()} <output>{active === 'rotate' ? `${rotation}°` : `${opacity}%`}</output></label><input id="tool-slider" type="range" min={active === 'rotate' ? -45 : 15} max={active === 'rotate' ? 45 : 100} step="1" value={active === 'rotate' ? rotation : opacity} onChange={(e) => { const n = Number(e.target.value); if (active === 'rotate') setRotation(n); else setOpacity(n) }} /></>}
+        {active === 'move' ? <><label htmlFor="tool-slider-x">MOVE X <output>{offsetX}px</output></label><input id="tool-slider-x" type="range" min="-220" max="220" step="1" value={offsetX} disabled={Boolean(captureState) || isCapturing} onChange={(e) => setOffsetX(Number(e.target.value))} /><label htmlFor="tool-slider-y">MOVE Y <output>{offsetY}px</output></label><input id="tool-slider-y" type="range" min="-220" max="220" step="1" value={offsetY} disabled={Boolean(captureState) || isCapturing} onChange={(e) => setOffsetY(Number(e.target.value))} /></> : <><label htmlFor="tool-slider">{active.toUpperCase()} <output>{active === 'rotate' ? `${rotation}°` : `${opacity}%`}</output></label><input id="tool-slider" type="range" min={active === 'rotate' ? -45 : 15} max={active === 'rotate' ? 45 : 100} step="1" value={active === 'rotate' ? rotation : opacity} disabled={Boolean(captureState) || isCapturing} onChange={(e) => { const n = Number(e.target.value); if (active === 'rotate') setRotation(n); else setOpacity(n) }} /></>}
       </div>}
       <div className="tool-row">
-        <ToolButton name="MOVE" icon="move" active={active === 'move'} onClick={() => setActive(active === 'move' ? null : 'move')} />
-        <ToolButton name="ROTATE" icon="rotate" active={active === 'rotate'} onClick={() => setActive(active === 'rotate' ? null : 'rotate')} />
-        <ToolButton name="SIZE" icon="size" active={active === 'size'} onClick={() => setActive(active === 'size' ? null : 'size')} />
-        <ToolButton name="CAPTURE" icon="capture" prominent onClick={() => void makeCapture()} />
-        <ToolButton name="OPACITY" icon="opacity" active={active === 'opacity'} onClick={() => setActive(active === 'opacity' ? null : 'opacity')} />
-        <ToolButton name="FLIP" icon="flip" active={flipped} onClick={() => setFlipped(!flipped)} />
-        <ToolButton name="RESET" icon="reset" onClick={reset} />
+        <ToolButton name="MOVE" icon="move" active={active === 'move'} disabled={Boolean(captureState) || isCapturing} onClick={() => setActive(active === 'move' ? null : 'move')} />
+        <ToolButton name="ROTATE" icon="rotate" active={active === 'rotate'} disabled={Boolean(captureState) || isCapturing} onClick={() => setActive(active === 'rotate' ? null : 'rotate')} />
+        <ToolButton name="SIZE" icon="size" active={active === 'size'} disabled={Boolean(captureState) || isCapturing} onClick={() => setActive(active === 'size' ? null : 'size')} />
+        <ToolButton name="CAPTURE" icon="capture" prominent disabled={Boolean(captureState) || isCapturing || cameraStatus !== 'ready'} onClick={() => void makeCapture()} />
+        <ToolButton name="OPACITY" icon="opacity" active={active === 'opacity'} disabled={Boolean(captureState) || isCapturing} onClick={() => setActive(active === 'opacity' ? null : 'opacity')} />
+        <ToolButton name="FLIP" icon="flip" active={flipped} disabled={Boolean(captureState) || isCapturing} onClick={() => setFlipped(!flipped)} />
+        <ToolButton name="RESET" icon="reset" disabled={Boolean(captureState) || isCapturing} onClick={reset} />
       </div>
     </section>
   </div>
 }
 
-function ToolButton({ name, icon, active, prominent, onClick }: { name: string; icon: string; active?: boolean; prominent?: boolean; onClick: () => void }) {
-  return <button className={`tool-button ${active ? 'tool-active' : ''} ${prominent ? 'tool-capture' : ''}`} onClick={onClick} aria-pressed={active}>
+function ToolButton({ name, icon, active, prominent, disabled = false, onClick }: { name: string; icon: string; active?: boolean; prominent?: boolean; disabled?: boolean; onClick: () => void }) {
+  return <button className={`tool-button ${active ? 'tool-active' : ''} ${prominent ? 'tool-capture' : ''}`} onClick={onClick} aria-pressed={active} disabled={disabled}>
     <span><Icon name={icon} /></span><b>{name}</b>
   </button>
 }
