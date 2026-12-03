@@ -84,41 +84,47 @@ function TattooCard({ tattoo, selected, onSelect, onTry }: { tattoo: Tattoo; sel
 function HomeScreen({ selected, showSelected, setSelected, onTryOn }: { selected: Tattoo; showSelected: boolean; setSelected: (tattoo: Tattoo) => void; onTryOn: () => void }) {
   return <>
     <Header screen="home" onHome={() => undefined} onTryOn={onTryOn} />
-    <main className="home-main">
-      <section className="home-hero">
-        <div className="hero-copy">
-          <span className="badge badge-yellow"><Icon name="status" /> AR TATTOO PREVIEW</span>
-          <h1>TRY YOUR NEXT INK,<br />BEFORE IT SINKS.</h1>
-          <p>An artwork placed on you.</p>
-          <div className="hero-actions">
-            <Button icon="studio" onClick={onTryOn}>THE TRY-ON STUDIO</Button>
-            <a className="button button-paper" href="#tattoos">EXPLORE TATTOOS <span aria-hidden="true">↓</span></a>
+    <main className="home-page">
+      <div className="home-main">
+        <section className="home-hero">
+          <div className="hero-copy">
+            <span className="badge badge-yellow"><Icon name="status" /> AR TATTOO PREVIEW</span>
+            <h1>TRY YOUR NEXT INK,<br />BEFORE IT SINKS.</h1>
+            <p>An artwork placed on you.</p>
+            <div className="hero-actions">
+              <Button icon="studio" onClick={onTryOn}>THE TRY-ON STUDIO</Button>
+              <a className="button button-paper" href="#tattoos">EXPLORE TATTOOS <span aria-hidden="true">↓</span></a>
+            </div>
           </div>
-        </div>
-        <figure className="hero-photo-frame">
-          <img src="/images/homepage/hero-section-image.jpeg" alt="Tattoo artist working on a client's arm" />
-          <figcaption><span>THE GOOD CAT SCRATCH</span><span>STUDIO ARCHIVE</span></figcaption>
-        </figure>
-      </section>
+          <figure className="hero-photo-frame">
+            <img src="/images/homepage/hero-section-image.jpeg" alt="Tattoo artist working on a client's arm" />
+            <figcaption><span>THE GOOD CAT SCRATCH</span><span>STUDIO ARCHIVE</span></figcaption>
+          </figure>
+        </section>
+      </div>
 
       <section id="tattoos" className="featured-section">
-        <div className="section-heading">
-          <div><p className="eyebrow">CURATED FLASH &amp; ARTWORK</p><h2>FEATURED TATTOO ARTWORK</h2></div>
-          <a className="button button-paper" href="#tattoos">VIEW ALL <span aria-hidden="true">↗</span></a>
-        </div>
-        <div className="tattoo-grid">
-          {tattoos.map((tattoo) => <TattooCard key={tattoo.id} tattoo={tattoo} selected={showSelected && selected.id === tattoo.id}
-            onSelect={() => setSelected(tattoo)} onTry={() => { setSelected(tattoo); onTryOn() }} />)}
+        <div className="featured-content">
+          <div className="section-heading">
+            <div><p className="eyebrow">CURATED FLASH &amp; ARTWORK</p><h2>FEATURED TATTOO ARTWORK</h2></div>
+            <a className="button button-paper" href="#tattoos">VIEW ALL <span aria-hidden="true">{String.fromCodePoint(0x2197)}</span></a>
+          </div>
+          <div className="tattoo-grid">
+            {tattoos.map((tattoo) => <TattooCard key={tattoo.id} tattoo={tattoo} selected={showSelected && selected.id === tattoo.id}
+              onSelect={() => setSelected(tattoo)} onTry={() => { setSelected(tattoo); onTryOn() }} />)}
+          </div>
         </div>
       </section>
 
-      <section className="promo-section">
-        <div className="promo-photo"><img src="/images/homepage/ar-try-on-image.jpeg" alt="Previewing tattoo ideas on an arm" /></div>
-        <div className="promo-copy"><p className="eyebrow">THE TRY-ON STUDIO</p><h2>DON'T JUST IMAGINE IT.<br />TRY IT.</h2>
-          <p>Preview studio tattoo designs in a visual try-on simulation. Adjust scale and placement before you commit.</p>
-          <Button icon="studio" onClick={onTryOn}>THE TRY-ON STUDIO</Button>
-        </div>
-      </section>
+      <div className="home-main">
+        <section className="promo-section">
+          <div className="promo-photo"><img src="/images/homepage/ar-try-on-image.jpeg" alt="Previewing tattoo ideas on an arm" /></div>
+          <div className="promo-copy"><p className="eyebrow">THE TRY-ON STUDIO</p><h2>DON'T JUST IMAGINE IT.<br />TRY IT.</h2>
+            <p>Preview studio tattoo designs in a visual try-on simulation. Adjust scale and placement before you commit.</p>
+            <Button icon="studio" onClick={onTryOn}>THE TRY-ON STUDIO</Button>
+          </div>
+        </section>
+      </div>
     </main>
     <footer id="footer" className="site-footer">
       <div className="footer-main"><div className="footer-brand"><Mark size={48} /><div><strong>THE GOOD CAT SCRATCH</strong><p>Contemporary tattoo studio and digital try-on destination.</p></div></div>
